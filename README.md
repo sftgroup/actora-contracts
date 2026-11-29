@@ -14,3 +14,10 @@ multi-endpoint support.
 git submodule update --init --recursive
 forge build && forge test
 ```
+
+> **Submodules & network:** dependencies under `lib/` (`forge-std`,
+> `openzeppelin-contracts`, `openzeppelin-contracts-upgradeable`) are Git
+> submodules fetched from `github.com`. `git submodule update --init --recursive`
+> therefore needs outbound access to GitHub; on restricted networks it can be
+> slow or fail — pre-populate `lib/` from a mirror or vendor the dependencies if
+> `github.com` is unreachable.
