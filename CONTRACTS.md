@@ -1,4 +1,4 @@
-# AgentX Contracts — Deployment & Reference
+# Actora Contracts — Deployment & Reference
 
 > Last updated: 2026-07-21 (full L1 6-contract suite) ｜ 费率说明对齐：2026-10-04
 
@@ -22,6 +22,8 @@
 > Sources verified on Sepolia Blockscout. All 8 contracts open-source.
 >
 > **2026-10-27 归档**：`IdentityRegistry`、`SubscriptionManager`、`PaymentGateway`、`AgentFactory`、`ReputationRegistry` 已从 `contracts/src/` 迁至 `contracts/legacy/`（不再参与新部署，仅保留源码与历史地址记录）；`AgentWallet` / `AgentMigrator` 同步归档。
+>
+> **2026-11-10 退役**：`ConfigurationRegistry` / `MultiEndpointRegistry` 已停止使用（链上零写入；网关的 agent 配置与端点改读平台 DB `agent_specs` / `agent_endpoints`）。两个合约源码保留作 ERC-8004 参考实现，**不再部署、不再回填地址**；部署脚本 `DeployCanonicalExtensions.s.sol` 的 `DEPLOY_CONFIG` / `DEPLOY_ENDPOINTS` 保持默认 `false`。下列地址仅作历史记录。
 
 ### OxaChain L1 (19505) — 已下线（2026-10-20）
 
@@ -76,6 +78,9 @@
 
 ## SubscriptionManager v3
 
+> **现行 v3 口径（2026-11-06 校正）**：`subscribe` 当场分账（creator + `platformFeeCollector`），合约**不托管资金**；**没有 `trialDays` / escrow / `releaseFunds` / `TrialRefunded`**。`cancelSubscription` 只置 `Cancelled` + `endDate = now`，**不退已付费用**。
+> 下方「V2 New Features」与旧 ABI/Structs 为历史存档；现行接口以 [`src/erc8004-extensions/SubscriptionManager.sol`](src/erc8004-extensions/SubscriptionManager.sol) 为准。
+
 ### Deployment
 
 | Parameter | Value |
@@ -106,16 +111,15 @@
 
 | Fix | What |
 |-----|------|
-| Reentrancy Guard | Added OpenZeppelin `ReentrancyGuard`, `nonReentrant` on subscribe/cancel/release/withdraw |
-| State-before-call | subscribe(): ETH refund + ERC20 transferFrom moved AFTER all state writes |
-| State-before-call | cancelSubscription(): status/trial/fundsReleased written BEFORE external refund |
-| Creator Fund Lock | subscribe(): old subscription escrow released before overwrite |
+| Reentrancy Guard | Added OpenZeppelin `ReentrancyGuard`, `nonReentrant` on subscribe/cancel/processPayment/recordUsage/import |
+| State-before-call | subscribe(): ERC20 transferFrom moved AFTER all state writes（原生币无退款分支，金额必须精确） |
+| State-before-call | cancelSubscription(): status / endDate 先写后发事件（无外部转账） |
 | Precision Loss | Confirmed correct: `(amount * bps) / 10000` |
 | Selfdestruct | Confirmed absent (false positive) |
 
 ### V3 New Features (from v2)
 
-（同 v2）ETH + ERC20 多币种 / 试用托管 / 退款 / 平台费抽成 / releaseFunds
+ETH + ERC20 多币种 / `subscribe` 即时分账 / 平台费（当前 0 bps）/ 按次与混合计费；**v3 无试用托管、无 `releaseFunds`、无退款**
 
 | Parameter | Value |
 |-----------|-------|
@@ -127,7 +131,7 @@
 | Gas Used | ~2,260,000 |
 | Command | `forge create --legacy --constructor-args 500` |
 
-### V2 New Features (vs v1 at `0x62AB37...`)
+### V2 New Features (vs v1 at `0x62AB37...`) — 历史存档
 
 | Feature | Method | Description |
 |---------|--------|-------------|
@@ -140,87 +144,127 @@
 | Trial Refund | automatic on `cancelSubscription` during trial | 100% refund (including platform fee) |
 | Detailed Query | `getSubscriptionDetail(subscriptionId)` | 12 fields including trial/escrow/payToken |
 
-### State Machine
+> ⚠️ 上表是 **v2** 的能力。现行 v3（`ERC8004SubscriptionManager`）已移除 trial / escrow / `releaseFunds` / `TrialRefunded` / `getSubscriptionDetail`：订阅付款在 `subscribe` 时即时分账，取消不退。
+
+### State Machine（v3，现行）
 
 ```
 subscribe(planId)
-  │
-  ├─ trialDays > 0
-  │   ├─ funds escrowed
-  │   ├─ trialActive = true
-  │   └─ cancel during trial → 100% refund (TrialRefunded event)
-  │
-  ├─ releaseFunds(subscriptionId) — only by subscriber
-  │   ├─ trialActive → false
-  │   ├─ fundsReleased → true
-  │   ├─ platform fee deducted → platformFeesCollected
-  │   └─ remainder → creator (FundsReleased event)
-  │
-  └─ expires → SubscriptionExpired event
+  ├─ 校验 plan.isActive / planType / 价格
+  ├─ _processPayment：即时分账
+  │   ├─ agentAmount  → agent owner（identityRegistry.ownerOf）
+  │   └─ platformFee  → platformFeeCollector（当前 0 bps）
+  ├─ nextBillingDate = now + billingPeriod
+  └─ 无 escrow / 无 trial / 无 releaseFunds
+
+cancelSubscription(subscriptionId) — 仅订阅者
+  ├─ status = Cancelled
+  ├─ endDate = now
+  └─ 无退款（已付当期费用不退）
+
+到期 → SubscriptionExpired
 ```
 
-### Full ABI
+### Full ABI（v3，现行）
 
 ```solidity
 // ── Read ──
-function platformFeeBps() external view returns (uint256);
-function tokenWhitelist(address token) external view returns (bool);
 function getPlan(uint256 planId) external view returns (SubscriptionPlan memory);
+function getAgentPlans(uint256 agentId) external view returns (SubscriptionPlan[] memory);
+function getSubscription(uint256 subscriptionId) external view returns (Subscription memory);
+function getUserSubscriptions(address user) external view returns (Subscription[] memory);
 function hasActiveSubscription(address subscriber, uint256 agentId) external view returns (bool);
-function getSubscription(address subscriber, uint256 agentId) external view returns (...);
-function getSubscriptionDetail(uint256 subscriptionId) external view returns (Subscription memory);
-function getUserSubscriptions(address user) external view returns (uint256[] memory);
+function isSubscriptionActive(uint256 subscriptionId) external view returns (bool);
+function getSubscriptionUsage(uint256 subscriptionId) external view returns (
+    uint256 currentPeriodUsage, uint256 totalUsage, uint256 remainingUsage,
+    uint256 maxUsage, uint256 totalUsageLimit
+);
+function defaultPlatformFee() external view returns (uint256);
+function platformFeeCollector() external view returns (address);
+function gracePeriod() external view returns (uint256);
 
 // ── Write ──
-function createPlan(uint256 agentId, uint256 price, string period, address payToken, uint256 trialDays) external returns (uint256);
+function createPlan(
+    uint256 agentId, string name, string description, PlanType planType,
+    address token, uint256 subscriptionPrice, uint256 usagePrice,
+    BillingPeriod billingPeriod, uint256 maxUsage, uint256 totalUsageLimit
+) external returns (uint256);
+function updatePlan(
+    uint256 planId, string name, string description, uint256 subscriptionPrice,
+    uint256 usagePrice, BillingPeriod billingPeriod, uint256 maxUsage, uint256 totalUsageLimit
+) external;
+function deactivatePlan(uint256 planId) external;
 function subscribe(uint256 planId) external payable returns (uint256);
-function releaseFunds(uint256 subscriptionId) external;
-function cancelSubscription(uint256 subscriptionId) external;
+function processPayment(uint256 subscriptionId) external payable;   // 手动续费
+function recordUsage(uint256 subscriptionId, uint256 usage, string description) external;
+function cancelSubscription(uint256 subscriptionId) external;     // 无退款
 
 // ── Admin ──
-function setPlatformFee(uint256 _bps) external onlyOwner;
-function setTokenWhitelist(address token, bool allowed) external onlyOwner;
-function withdrawPlatformFees(address token, address to) external onlyOwner;
+function setDefaultPlatformFee(uint256 newFee) external onlyOwner;
+function setAgentPlatformFee(uint256 agentId, uint256 feePercentage) external onlyOwner;
+function setPlatformFeeCollector(address newCollector) external onlyOwner;
+function setGracePeriod(uint256 newGracePeriod) external onlyOwner;
 
 // ── Events ──
-event PlanCreated(uint256 indexed planId, uint256 indexed agentId, uint256 price, string period, address payToken, uint256 trialDays);
-event Subscribed(uint256 indexed subscriptionId, address indexed subscriber, uint256 indexed agentId, uint256 expiresAt);
-event SubscriptionCancelled(uint256 indexed subscriptionId);
-event SubscriptionExpired(uint256 indexed subscriptionId);
-event TrialRefunded(uint256 indexed subscriptionId, address indexed subscriber, uint256 amount, address payToken);
-event FundsReleased(uint256 indexed subscriptionId, address indexed creator, uint256 amount, address payToken);
-event PlatformFeeUpdated(uint256 indexed agentId, uint256 oldFee, uint256 newFee, address indexed updatedBy, uint256 timestamp);
-event TokenWhitelistUpdated(address indexed token, bool allowed);
-event PlatformFeeCollected(address indexed token, uint256 amount);
+event PlanCreated(uint256 indexed planId, uint256 indexed agentId, string name, PlanType planType,
+    address token, uint256 subscriptionPrice, uint256 usagePrice, BillingPeriod billingPeriod,
+    uint256 platformFeePercentage);
+event SubscriptionCreated(uint256 indexed subscriptionId, uint256 indexed planId,
+    uint256 indexed agentId, address subscriber, PlanType planType, uint256 startDate,
+    uint256 nextBillingDate);
+event SubscriptionRenewed(uint256 indexed subscriptionId, uint256 indexed planId,
+    address subscriber, uint256 amount, uint256 nextBillingDate);
+event SubscriptionCancelled(uint256 indexed subscriptionId, uint256 indexed planId,
+    address subscriber, uint256 cancelledAt);
+event PaymentProcessed(uint256 indexed subscriptionId, uint256 indexed planId,
+    address subscriber, address token, uint256 amount, uint256 platformFee,
+    uint256 agentAmount, uint256 processedAt);
+event UsageRecorded(uint256 indexed subscriptionId, uint256 indexed planId,
+    address subscriber, uint256 usage, uint256 remainingUsage, uint256 amount,
+    uint256 recordedAt);
 ```
 
-### Structs
+### Structs（v3，现行）
 
 ```solidity
-struct Subscription {
-    uint256 subscriptionId;
-    address subscriber;
-    uint256 agentId;
-    SubscriptionStatus status;  // 0=Inactive, 1=Active, 2=Expired, 3=Cancelled
-    uint256 startedAt;
-    uint256 expiresAt;
-    string period;              // "day" | "week" | "month" | "quarter" | "year"
-    address payToken;           // address(0) = ETH
-    uint256 amountPaid;
-    bool trialActive;
-    uint256 trialEndsAt;
-    bool fundsReleased;
-}
+enum PlanType { Subscription, UsageBased, Hybrid }        // 0 / 1 / 2
+enum BillingPeriod { Daily, Weekly, Monthly, Quarterly, Yearly }
+enum SubscriptionStatus { Active, Cancelled, Expired, PaymentFailed, Suspended }
 
 struct SubscriptionPlan {
     uint256 planId;
     uint256 agentId;
-    address creator;
-    uint256 price;
-    string period;
-    bool active;
-    address payToken;
-    uint256 trialDays;          // 0 = no trial
+    string name;
+    string description;
+    PlanType planType;
+    address token;                  // address(0) = 原生币
+    uint256 subscriptionPrice;      // 周期订阅价
+    uint256 usagePrice;             // 按次单价（UsageBased / Hybrid）
+    BillingPeriod billingPeriod;
+    uint256 maxUsage;               // 每周期上限（0 = 不限）
+    uint256 totalUsageLimit;
+    bool isActive;
+    uint256 createdAt;
+    uint256 platformFeePercentage;  // bps，100 = 1%
+}
+
+struct Subscription {
+    uint256 subscriptionId;
+    uint256 planId;
+    uint256 agentId;
+    address subscriber;
+    SubscriptionStatus status;
+    PlanType planType;
+    uint256 startDate;
+    uint256 nextBillingDate;
+    uint256 endDate;
+    uint256 currentPeriodUsage;
+    uint256 totalUsage;
+    uint256 remainingUsage;
+    uint256 totalPaid;
+    uint256 createdAt;
+    uint256 lastPaymentDate;
+    address paymentToken;
 }
 ```
 

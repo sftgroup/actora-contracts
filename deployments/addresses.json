@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "updatedAt": "2026-11-22",
+  "note": "Production contract addresses. Single source for consistency checks; P2 will replace consumer defaults with generated clients.",
+  "chains": {
+    "bsc": {
+      "chainId": 56,
+      "identityRegistry": "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432",
+      "reputationRegistry": "0x8004BAa17C55a88189AE136b182e5fdA19dE9b63",
+      "subscriptionManager": "0x5a36150C5865B4dA16218724a1c5668561E4d981",
+      "a2aProtocolRegistry": "0x97cad48D250C00A394449A5E613773e82b20089D"
+    },
+    "ethereum": {
+      "chainId": 1,
+      "identityRegistry": "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432",
+      "reputationRegistry": "0x8004BAa17C55a88189AE136b182e5fdA19dE9b63",
+      "subscriptionManager": "0xF3D14ac4D51BC4B7354838af3137248476D540BD",
+      "a2aProtocolRegistry": "0x5a36150C5865B4dA16218724a1c5668561E4d981"
+    },
+    "base": {
+      "chainId": 8453,
+      "identityRegistry": "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432",
+      "reputationRegistry": "0x8004BAa17C55a88189AE136b182e5fdA19dE9b63",
+      "subscriptionManager": "0x41A42cDe1bd7AA39a9beB3745Ae08f50e8656B36",
+      "a2aProtocolRegistry": "0x88cce24854505e2d3DC8625a0Bf27Cca10f901C1"
+    }
+  },
+  "consumers": {
+    "gateway/src/config.ts": {
+      "require": [
+        "bsc.identityRegistry",
+        "bsc.reputationRegistry",
+        "bsc.subscriptionManager",
+        "bsc.a2aProtocolRegistry",
+        "ethereum.identityRegistry",
+        "ethereum.reputationRegistry",
+        "ethereum.subscriptionManager",
+        "ethereum.a2aProtocolRegistry",
+        "base.identityRegistry",
+        "base.reputationRegistry",
+        "base.subscriptionManager",
+        "base.a2aProtocolRegistry"
+      ]
+    },
+    "frontend/lib/chains.ts": {
+      "require": [
+        "bsc.identityRegistry",
+        "bsc.reputationRegistry",
+        "bsc.subscriptionManager",
+        "ethereum.identityRegistry",
+        "ethereum.reputationRegistry",
+        "ethereum.subscriptionManager",
+        "base.identityRegistry",
+        "base.reputationRegistry",
+        "base.subscriptionManager"
+      ]
+    },
+    "sdk/src/config/config.ts": {
+      "require": [
+        "bsc.identityRegistry",
+        "bsc.reputationRegistry",
+        "bsc.subscriptionManager",
+        "bsc.a2aProtocolRegistry",
+        "ethereum.identityRegistry",
+        "ethereum.reputationRegistry",
+        "ethereum.subscriptionManager",
+        "ethereum.a2aProtocolRegistry",
+        "base.identityRegistry",
+        "base.reputationRegistry",
+        "base.subscriptionManager",
+        "base.a2aProtocolRegistry"
+      ]
+    }
+  }
+}
