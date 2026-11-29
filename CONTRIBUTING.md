@@ -13,11 +13,19 @@ Thanks for your interest in Actora.
 ```bash
 forge build
 forge test
-./tools/frozen-abi.sh
 ```
 
-Contract changes must ship with tests under `test/`. The frozen-ABI gate
-must be updated deliberately, never to silence a failure.
+The frozen-ABI gate (`./tools/frozen-abi.sh`) compares ABIs against `legacy/`,
+which is **not** part of this public mirror — it runs only in the private
+upstream monorepo. Keep ABI changes deliberate; never edit `.frozen-abi/*` just
+to silence a failure.
+
+> **Public mirror notice.** This repository is a public mirror of a private
+> monorepo; sourced files are overwritten on the next sync. Its CI is a public
+> subset of the upstream gate, so a green check here does **not** guarantee the
+> upstream (private) pipeline passes.
+
+Contract changes must ship with tests under `test/`.
 
 ## Developer Certificate of Origin
 
